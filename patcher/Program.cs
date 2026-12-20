@@ -101,6 +101,29 @@ Notify(cmT.Methods.First(m => m.Name == "StartConversation"), "OnConvoStart");
 Guard(mod.GetType("FullscreenPopup").Methods.First(m => m.Name == "OnClickMessage"), "GuardPopup", "System.String");
 Guard(mod.GetType("ItemPickupPopup").Methods.First(m => m.Name == "OnClickMessage"), "GuardItemPopup", "System.String");
 
+// 2e. multi-player dialogue: rewrite name/pronoun tokens for the whole party, and let any player's skills pass a conversation check
+{
+    var tx = mod.GetType("Utilities").Methods.First(m => m.Name == "TextExpansion");
+    var il = tx.Body.GetILProcessor(); var first = tx.Body.Instructions[0];
+    il.InsertBefore(first, il.Create(OpCodes.Ldarg, tx.Parameters[0]));
+    il.InsertBefore(first, il.Create(OpCodes.Ldarg, tx.Parameters[1]));
+    il.InsertBefore(first, il.Create(OpCodes.Ldarg, tx.Parameters[2]));
+    il.InsertBefore(first, il.Create(OpCodes.Call, Coop("Sync", "RewriteText", "System.String", "System.Object", "System.Object")));
+    il.InsertBefore(first, il.Create(OpCodes.Starg, tx.Parameters[0]));
+    Console.WriteLine("2e. text rewrite in Utilities.TextExpansion");
+    var ev = cmT.Methods.First(m => m.Name == "EvaluateLink");
+    var il2 = ev.Body.GetILProcessor(); var first2 = ev.Body.Instructions[0];
+    il2.InsertBefore(first2, il2.Create(OpCodes.Ldarg_0));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Ldarg, ev.Parameters[0]));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Call, Coop("Sync", "EvalOverride", "System.Object", "System.Object")));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Brfalse, first2));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Ldarg_0));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Ldarg, ev.Parameters[0]));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Call, Coop("Sync", "EvalAny", "System.Object", "System.Object")));
+    il2.InsertBefore(first2, il2.Create(OpCodes.Ret));
+    Console.WriteLine("2e. any-player conversation checks in ConversationManager.EvaluateLink");
+}
+
 // 3. AbilityManager.ActivateAbility overloads
 foreach (var m in mod.GetType("AbilityManager").Methods.Where(x => x.Name == "ActivateAbility" && x.IsStatic))
 {

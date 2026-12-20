@@ -4,3 +4,5 @@ patcher/obj/
 standalone_added.txt
 *.log
 *.png
+tests/**/bin/
+tests/**/obj/

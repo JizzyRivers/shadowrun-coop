@@ -122,6 +122,73 @@ namespace ShadowrunCoop
             catch (Exception e) { Log.Write("OnCommand failed: " + e); }
         }
 
+        // ------------------------------------------------------------ multi-player dialogue
+        static int rewriteLogged;
+
+        /// <summary>Street names of every human runner in the scene, host's runner first.</summary>
+        static List<string> HumanNames()
+        {
+            List<KeyValuePair<int, string>> rows = new List<KeyValuePair<int, string>>();
+            IList l = Players();
+            for (int i = 0; l != null && i < l.Count; i++)
+            {
+                object p = l[i]; if (p == null || Refl.Bool(p, "isNPC", true)) continue;
+                string n = Refl.Get(p, "actorName") as string;
+                if (string.IsNullOrEmpty(n)) { object ci = Refl.Get(p, "thisCharacterInstance"); n = ci == null ? null : Refl.Get(ci, "char_name") as string; }
+                rows.Add(new KeyValuePair<int, string>(WireUid(p), string.IsNullOrEmpty(n) ? "runner" : n));
+            }
+            rows.Sort((a, b) => a.Key.CompareTo(b.Key));
+            List<string> names = new List<string>(); foreach (var r in rows) names.Add(r.Value);
+            return names;
+        }
+
+        /// <summary>Utilities.TextExpansion entry: with two or more players "he/she" becomes "they" and the name token lists everyone.</summary>
+        public static string RewriteText(string text, object listener, object speaker)
+        {
+            try
+            {
+                if (!Active || SharedControl || string.IsNullOrEmpty(text) || text.IndexOf('$') < 0) return text;
+                List<string> names = HumanNames(); if (names.Count < 2) return text;
+                bool l = listener != null && !Refl.Bool(listener, "isNPC", true), s = speaker != null && !Refl.Bool(speaker, "isNPC", true);
+                string r = MultiText.Rewrite(text, names, l, s);
+                if (r != text && rewriteLogged++ < 8) Log.Write("dialogue rewrite: \"" + text + "\" -> \"" + r + "\"");
+                return r;
+            }
+            catch (Exception e) { Log.Write("RewriteText failed: " + e.Message); return text; }
+        }
+
+        static bool inEval; static float lastEvalLog;
+
+        public static bool EvalOverride(object cm, object link)
+        {
+            try { return Active && !SharedControl && !inEval && HumanNames().Count >= 2; }
+            catch { return false; }
+        }
+
+        /// <summary>A conversation option is available if ANY human runner meets its conditions (skills, items, whatever the link checks).</summary>
+        public static bool EvalAny(object cm, object link)
+        {
+            inEval = true;
+            object original = Refl.Get(cm, "thisPlayer");
+            try
+            {
+                if (original != null && (bool)Refl.Call(cm, "EvaluateLink", link)) return true;
+                IList l = Players();
+                for (int i = 0; l != null && i < l.Count; i++)
+                {
+                    object p = l[i]; if (p == null || p == original || Refl.Bool(p, "isNPC", true)) continue;
+                    Refl.Set(cm, "thisPlayer", p);
+                    if ((bool)Refl.Call(cm, "EvaluateLink", link))
+                    {
+                        if (Time.realtimeSinceStartup - lastEvalLog > 1f) { lastEvalLog = Time.realtimeSinceStartup; Log.Write("conversation check passed by " + Refl.Get(p, "actorName") + " (not " + (original == null ? "?" : Refl.Get(original, "actorName") + "") + ")"); }
+                        return true;
+                    }
+                }
+                return false;
+            }
+            finally { Refl.Set(cm, "thisPlayer", original); inEval = false; }
+        }
+
         // ------------------------------------------------------------ interactions, conversations, popups
         // Interactions (talk, doors, pickups) go out like moves: the owner's click is sent, the peer replays Interact().
         // One side controls a conversation at a time (the host, or whoever's unit started it); only the controller's choices are sent,

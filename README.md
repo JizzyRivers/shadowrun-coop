@@ -11,6 +11,8 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 - moves, turn ends, abilities, shooting: ur clicks get sent and replayed on the other side, rng is reseeded per command so dice rolls match (same hit chance, same dice roll, same damage)
 - enemy ai runs on the host only. the guest silences its own ai and replays what the host ai does (moves, attacks, end turn). this is what fixed the desyncs
 - talking / doors / pickups: interactions replay, conversations have one side in control (host, or whoever started it) and the other sides clicks are ignored, popups press the same button on both
+- multi player dialogue: with 2+ runners in the scene every `$(l.name)` becomes both street names ("rook and vex"), he/she/his/him become they/their/them with the verb fixed ("they look", "they're"), guy/man/sir become chummers. text rewrite lives in `src/MultiText.cs` (pure string code, has its own tests)
+- conversation checks: an option is available if ANY runner in the party meets its conditions, so whoever has the charisma/skill carries the whole table
 - state hashes every 2 s, logged as `SYNC OK` or `DESYNC` with both dumps so u can see exactly what drifted
 - campaign imports: seattle, berlin, dragonfall extended, dead mans switch (the full returns version) all show up as story campaigns in hong kong
 
@@ -21,6 +23,7 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 - guest started conversations, item popup inventory drags, skill check dice inside conversations: not tested
 - enemy ap is not mirrored on the guest, scripted (non ai) npc movement still runs on both sides
 - tested in a few scenes with a few enemies for a few turns, not a whole mission
+- dialogue rewrite only knows the common tokens (name, he, his, him, hisher, guy, man, sir, honorific). race / sex tokens are left as the game writes them, and a few lines read a bit odd ("chummers walks in"). the any-player skill check is in and conversations still run with it on, but i havent tested it with two runners that have different stats yet
 - no save sharing, no mid campaign join
 - dragonfall has a trigger op (`Set Hack Status On Matrix Node Object`) that hong kong doesnt have, some missing audio bundles
 
@@ -33,6 +36,7 @@ one dll (`CoopMod.dll`, compiled against the games own mono assemblies) and a mo
 - **ownership**: veto at the top of `WalkPath`, `BuildPathToTile`, `AdvancePlayer`, `ActivateAbility` so u cant drive the other players runner
 - **rng**: gameplay `UnityEngine.Random` calls in the combat/ai classes are redirected to a seeded xorshift, reseeded from the command id. visual code keeps real unity random
 - **host ai**: `GumboAgent.AgentUpdate` and `PlayerAI.StartRain` are vetoed on the guest, the host forwards `NMOV` / `AAT` / `NEND`
+- **dialogue text / checks**: `Utilities.TextExpansion` gets its text run through `MultiText` first, `ConversationManager.EvaluateLink` is wrapped so every runner is tried in turn
 - **dialogue / popups**: guards on `Interact`, `SelectResponse`, `Continue`, `InputSubmit`, `InputBack`, and both popup `OnClickMessage`s
 
 full message list is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
@@ -75,6 +79,7 @@ there are no unit tests, the tests are two game windows doing things by themselv
 | `test-launch.ps1` | one instance, starts a campaign and screenshots it |
 | `test-sync.ps1` | host walks around, guest tries to move the hosts runner (must be blocked), hashes must match |
 | `test-combat.ps1` | enemy scene, both players shoot, host ai fights back |
+| `dotnet run --project tests/multitext` | the dialogue rewriter on its own, no game needed |
 | `test-convo.ps1` | popup then a conversation, guest click must be blocked |
 
 keep ur hands off the windows while they run, clicking in them pollutes the test. logs land in `SRHK_Data\coop.log` (both instances write to it, lines are tagged with the pid).
