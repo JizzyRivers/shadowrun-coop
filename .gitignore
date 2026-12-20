@@ -1,0 +1,6 @@
+out/
+patcher/bin/
+patcher/obj/
+standalone_added.txt
+*.log
+*.png
