@@ -23,7 +23,7 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 - item popup inventory drags, skill check dice inside conversations: not tested
 - enemy ap is not mirrored on the guest, scripted (non ai) npc movement still runs on both sides
 - tested in a few scenes with a few enemies for a few turns, not a whole mission
-- dialogue rewrite only knows the common tokens (name, he, his, him, hisher, guy, man, sir, honorific). race / sex tokens are left as the game writes them, and a few lines read a bit odd ("chummers walks in"). the any-player skill check is in and conversations still run with it on, but i havent tested it with two runners that have different stats yet
+- dialogue rewrite only knows the common tokens (name, he, his, him, hisher, guy, man, sir, honorific). race / sex tokens are left as the game writes them, and a few lines read a bit odd ("chummers walks in"). the any-player check is tested with different stats (decking, etiquette, strength / charisma / intelligence / quickness, in a real scene with either side starting the talk). one btl guy intelligence option reads a different player than the rest and isnt covered
 - no save sharing, no mid campaign join
 - dragonfall has a trigger op (`Set Hack Status On Matrix Node Object`) that hong kong doesnt have, some missing audio bundles
 
