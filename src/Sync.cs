@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -165,6 +166,25 @@ namespace ShadowrunCoop
             catch { return false; }
         }
 
+        /// <summary>Evaluate a link as if runner p were the one talking: swaps the conversation's player and, for "Get Map Item (Player)" checks (looked up by spawn number), p's spawn number with whoever holds slot 0.</summary>
+        public static bool EvalAs(object cm, object link, object p)
+        {
+            object ci = Refl.Get(p, "thisCharacterInstance"); object holder = null, hci = null;
+            int mine = Refl.Int(ci, "pc_spawn_number", 0);
+            IList l = Players();
+            for (int i = 0; l != null && i < l.Count; i++)
+            {
+                object h = l[i]; if (h == null || h == p || Refl.Bool(h, "isNPC", true)) continue;
+                object c = Refl.Get(h, "thisCharacterInstance");
+                if (Refl.Int(c, "pc_spawn_number", -1) == 0) { holder = h; hci = c; break; }
+            }
+            bool swapped = holder != null && mine != 0;
+            if (swapped) { Refl.Set(ci, "pc_spawn_number", 0); Refl.Set(hci, "pc_spawn_number", mine); }
+            Refl.Set(cm, "thisPlayer", p);
+            try { return (bool)Refl.Call(cm, "EvaluateLink", link); }
+            finally { if (swapped) { Refl.Set(ci, "pc_spawn_number", mine); Refl.Set(hci, "pc_spawn_number", 0); } }
+        }
+
         /// <summary>A conversation option is available if ANY human runner meets its conditions (skills, items, whatever the link checks).</summary>
         public static bool EvalAny(object cm, object link)
         {
@@ -176,9 +196,8 @@ namespace ShadowrunCoop
                 IList l = Players();
                 for (int i = 0; l != null && i < l.Count; i++)
                 {
-                    object p = l[i]; if (p == null || p == original || Refl.Bool(p, "isNPC", true)) continue;
-                    Refl.Set(cm, "thisPlayer", p);
-                    if ((bool)Refl.Call(cm, "EvaluateLink", link))
+                    object p = l[i]; if (p == null || Refl.Bool(p, "isNPC", true)) continue;
+                    if (EvalAs(cm, link, p))
                     {
                         if (Time.realtimeSinceStartup - lastEvalLog > 1f) { lastEvalLog = Time.realtimeSinceStartup; Log.Write("conversation check passed by " + Refl.Get(p, "actorName") + " (not " + (original == null ? "?" : Refl.Get(original, "actorName") + "") + ")"); }
                         return true;
@@ -805,7 +824,7 @@ namespace ShadowrunCoop
 
             if (selfReady && now > nextWatch) { nextWatch = now + 0.5f; WatchWorld(now); }
             if (selfReady && placed && now > nextChk) { nextChk = now + 2f; SendCheck(now); }
-            DriveScene(now); DriveConvo(now);
+            DriveScene(now); DriveConvo(now); DriveSkill(now);
             if (TestMoves && sceneStage == 0 && readyAt > 0 && (Net.Role == Role.Host || testStage < 1)) DriveTest(now);   // guest tries once: must be blocked
         }
 
@@ -885,7 +904,7 @@ namespace ShadowrunCoop
         }
 
         // ------------------------------------------------------------ conversation test (-coop-convo)
-        public static bool TestConvo, TestConvoGuest; static float convoDiag; static int convoStage, convoSteps; static float convoNext;
+        public static bool TestConvo, TestConvoGuest; public static string ConvoPick, ConvoStat; static float convoDiag; static object probedNode; static int convoStage, convoSteps; static float convoNext;
         static void DriveConvo(float now)
         {
             if (!TestConvo || readyAt < 0 || !placed || now < Mathf.Max(convoNext, readyAt + 10f)) return;
@@ -904,8 +923,8 @@ namespace ShadowrunCoop
             {
                 UnityEngine.Object[] all = UnityEngine.Object.FindObjectsOfType(GameProbe.FindType("InteractableObject"));
                 object pick = null; string typ = "";
-                foreach (UnityEngine.Object o in all) { string t = Refl.Get(o, "interactionType") + ""; if (t.Contains("Conversation") && Refl.Bool(o, "interactionEnabled", false)) { pick = o; typ = t; break; } }
-                if (pick == null) { Log.Write("CONVO TEST: no enabled conversation interactable here"); convoNext = now + 5f; return; }
+                foreach (UnityEngine.Object o in all) { string t = Refl.Get(o, "interactionType") + ""; if (t.Contains("Conversation") && Refl.Bool(o, "interactionEnabled", false) && (ConvoPick == null || (InteractKey(o) + "|" + ConvoId(o)).IndexOf(ConvoPick, StringComparison.OrdinalIgnoreCase) >= 0)) { pick = o; typ = t; break; } }
+                if (pick == null) { Log.Write("CONVO TEST: no enabled conversation interactable here"); if (ConvoPick != null) foreach (UnityEngine.Object o in all) if ((Refl.Get(o, "interactionType") + "").Contains("Conversation")) Log.Write("  candidate " + InteractKey(o) + " convo=" + ConvoId(o) + " enabled=" + Refl.Bool(o, "interactionEnabled", false)); convoNext = now + 5f; return; }
                 object pz = null; { IList hl = Players(); for (int i = 0; i < hl.Count; i++) if (hl[i] != null && !Refl.Bool(hl[i], "isNPC", true) && Owns(hl[i])) { pz = hl[i]; break; } }
                 Log.Write("CONVO TEST[driver " + Net.Role + "] interacting with " + InteractKey(pick) + " (" + typ + ")");
                 convoStage = 1; Refl.Call(pick, "Interact", pz); return;
@@ -913,9 +932,116 @@ namespace ShadowrunCoop
             if (convoStage == 1 && now > convoDiag) { convoDiag = now + 4f; Log.Write("CONVO TEST diag: live=" + live + (live ? " locked=" + Refl.Call(cm, "IsInputLocked") + " wait=" + Refl.Bool(cm, "waitForContinue", false) + " responses=" + (Refl.Get(cm, "responseList") as IList).Count : "")); }
             if (convoStage == 1 && !live && convoSteps > 0) { convoStage = 2; Log.Write("CONVO TEST: conversation finished after " + convoSteps + " inputs"); return; }
             if (!live || (bool)Refl.Call(cm, "IsInputLocked")) return;
+            ProbeLinks(cm);
             IList rl = Refl.Get(cm, "responseList") as IList;
             if (rl != null && rl.Count > 0) { Log.Write("CONVO TEST[driver] choosing response 0 of " + rl.Count); convoSteps++; Refl.Call(cm, "SelectResponse", Refl.Int(rl[0], "index", 0)); }
             else if (Refl.Bool(cm, "waitForContinue", false)) { Log.Write("CONVO TEST[driver] continue"); convoSteps++; Refl.Call(cm, "Continue", false); }
+        }
+
+        /// <summary>Test aid: for every link of the current node that has conditions, log who passes it alone and what EvalAny says.</summary>
+        // ------------------------------------------------------------ any-player skill check test (-coop-skilltest)
+        public static bool TestSkill; static bool skillDone;
+        static void DriveSkill(float now)
+        {
+            if (!TestSkill || skillDone || readyAt < 0 || !placed || now < readyAt + 10f) return;
+            skillDone = true;
+            try
+            {
+                Type cmT = GameProbe.FindType("ConversationManager");
+                object cm = ConvoMgr(); if (cm == null) cm = UnityEngine.Object.FindObjectOfType(cmT);
+                if (cm == null) { Log.Write("SKILLTEST no ConversationManager"); return; }
+                List<object> hum = new List<object>(); IList pl = Players();
+                for (int i = 0; i < pl.Count; i++) if (pl[i] != null && !Refl.Bool(pl[i], "isNPC", true)) hum.Add(pl[i]);
+                hum.Sort((x, y) => WireUid(x).CompareTo(WireUid(y)));
+                if (hum.Count < 2) { Log.Write("SKILLTEST needs 2 humans, have " + hum.Count); return; }
+                Type statsT = GameProbe.FindType("StatsUtil"), skillT = GameProbe.FindType("isogame.Skill") ?? GameProbe.FindType("Skill"), actorT = GameProbe.FindType("Actor");
+                MethodInfo setS = statsT.GetMethod("SetSkill", BindingFlags.Public | BindingFlags.Static);
+                skillT = setS.GetParameters()[1].ParameterType;
+                MethodInfo getS = null; foreach (MethodInfo m in statsT.GetMethods(BindingFlags.Public | BindingFlags.Static)) if (m.Name == "GetSkill" && m.GetParameters().Length >= 2 && m.GetParameters()[0].ParameterType == actorT) { getS = m; break; }
+                MethodInfo load = null; for (Type t = cmT; t != null && load == null; t = t.BaseType) load = t.GetMethod("LoadConversationFromDef", BindingFlags.Public | BindingFlags.Static);
+                Log.Write("SKILLTEST setS=" + (setS != null) + " getS=" + (getS != null) + " load=" + (load != null));
+                string[] ids = { "51aa6b53623331c40100159e", "51cb142a6233317810005f36", "51d1a24b6233318c12006406", "51d1d5d26233311811007a5d", "6079ba346233317c16000064", "ff03fac93064668409005f20", "51a7b5663561644c0e006fd9" };
+                object origPlayer = Refl.Get(cm, "thisPlayer");
+                string A = Refl.Get(hum[0], "actorName") + "", B = Refl.Get(hum[1], "actorName") + "";
+                int fails = 0, rows = 0;
+                foreach (string id in ids)
+                {
+                    object conv = load.Invoke(null, new object[] { id });
+                    if (conv == null) { Log.Write("SKILLTEST convo " + id + " not found"); continue; }
+                    foreach (object node in (IList)Refl.Get(conv, "nodes"))
+                        foreach (object link in (IList)Refl.Get(node, "branches"))
+                        {
+                            string txt = Refl.Get(link, "responseText") + "";
+                            Match m = Regex.Match(txt, @"\{\{CC\}\}\s*(?:Etiquette:\s*(\w+)|(\w+):\s*\d+)\s*\{\{/CC\}\}");
+                            if (!m.Success) continue;
+                            string nm = m.Groups[1].Success ? "Skill_Etq_" + m.Groups[1].Value : "Skill_" + m.Groups[2].Value;
+                            object sk; try { sk = Enum.Parse(skillT, nm); } catch (Exception pe) { Log.Write("SKILLTEST skip " + nm + ": " + pe.Message + " skillT=" + skillT); continue; }   // attribute checks (Strength...) are not skills
+                            int[] bef = new int[2]; for (int k = 0; k < 2; k++) bef[k] = (int)getS.Invoke(null, getS.GetParameters().Length == 4 ? new object[] { hum[k], sk, true, false } : new object[] { hum[k], sk, true });
+                            int need = -1;   // find the gate by raising one runner's skill until the check passes alone
+                            setS.Invoke(null, new object[] { hum[1], sk, 0 });
+                            Refl.Set(cm, "thisPlayer", hum[0]);
+                            for (int lv = 0; lv <= 8 && need < 0; lv++)
+                            {
+                                setS.Invoke(null, new object[] { hum[0], sk, lv });
+                                inEval = true; try { if (EvalAs(cm, link, hum[0])) need = lv; } finally { inEval = false; }
+                            }
+                            if (need < 0) { Log.Write("SKILLTEST " + nm + ": gate not reachable by level alone, skipped"); for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, bef[k] }); continue; }
+                            int[][] cases = { new[] { 0, 0 }, new[] { need, 0 }, new[] { 0, need } };
+                            string res = "";
+                            foreach (int[] c in cases)
+                            {
+                                for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, c[k] });
+                                string r = "[" + c[0] + "," + c[1] + "]";
+                                for (int st = 0; st < 2; st++)
+                                {
+                                    Refl.Set(cm, "thisPlayer", hum[st]);
+                                    inEval = true; bool alone; try { alone = EvalAs(cm, link, hum[st]); } finally { inEval = false; }
+                                    bool any = EvalAny(cm, link);
+                                    bool expect = c[0] >= need || c[1] >= need;
+                                    rows++; if (any != expect) fails++;
+                                    r += " " + (st == 0 ? A : B) + ":alone=" + alone + "/any=" + any;
+                                }
+                                res += r + " | ";
+                            }
+                            for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, bef[k] });
+                            Log.Write("SKILLTEST " + nm + ">=" + need + " (" + A + "," + B + ") " + res);
+                        }
+                }
+                Refl.Set(cm, "thisPlayer", origPlayer);
+                Log.Write("SKILLTEST done: " + rows + " evaluations, " + fails + " wrong (any must equal 'some runner has the skill')");
+            }
+            catch (Exception e) { Log.Write("SKILLTEST failed: " + e); }
+        }
+
+        static string ConvoId(object io) { try { return Refl.Get(Refl.Get(io, "interactionData"), "conversationPoint") is object cp ? Refl.Get(cp, "conversationID") + "" : ""; } catch { return ""; } }
+
+        static void ProbeLinks(object cm)
+        {
+            try
+            {
+                object node = Refl.Get(cm, "currentNode"); if (node == null || node == probedNode) return; probedNode = node;
+                IList br = Refl.Get(node, "branches") as IList; if (br == null) return;
+                object orig = Refl.Get(cm, "thisPlayer");
+                for (int i = 0; i < br.Count; i++)
+                {
+                    object link = br[i]; string txt = (Refl.Get(link, "responseText") + "").Replace("\n", " "); if (txt.Length > 60) txt = txt.Substring(0, 60);
+                    string per = "";
+                    inEval = true;
+                    try
+                    {
+                        IList l = Players();
+                        for (int k = 0; k < l.Count; k++)
+                        {
+                            object p = l[k]; if (p == null || Refl.Bool(p, "isNPC", true)) continue;
+                            Refl.Set(cm, "thisPlayer", p); per += Refl.Get(p, "actorName") + "=" + (bool)Refl.Call(cm, "EvaluateLink", link) + " ";
+                        }
+                    }
+                    finally { Refl.Set(cm, "thisPlayer", orig); inEval = false; }
+                    bool any = EvalOverride(cm, link) ? EvalAny(cm, link) : (bool)Refl.Call(cm, "EvaluateLink", link);
+                    if (txt.Length > 0) Log.Write("SKILLPROBE link " + i + " [" + txt + "] alone: " + per + "=> any=" + any + " (starter " + Refl.Get(orig, "actorName") + ")");
+                }
+            }
+            catch (Exception e) { Log.Write("ProbeLinks failed: " + e.Message); }
         }
 
         static void DriveScene(float now)

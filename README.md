@@ -82,6 +82,7 @@ there are no unit tests, the tests are two game windows doing things by themselv
 | `dotnet run --project tests/multitext` | the dialogue rewriter on its own, no game needed |
 | `test-convo.ps1` | popup then a conversation the host starts, guest click must be blocked |
 | `test-convo-guest.ps1` | same but the guests runner starts it and drives, now the host click must be blocked |
+| `test-skill.ps1` | gives the two runners different decking / etiquette levels and checks the any-player skill check on 7 real convos (54 checks, 0 wrong) |
 
 keep ur hands off the windows while they run, clicking in them pollutes the test. logs land in `SRHK_Data\coop.log` (both instances write to it, lines are tagged with the pid).
 
