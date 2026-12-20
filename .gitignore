@@ -6,3 +6,5 @@ standalone_added.txt
 *.png
 tests/**/bin/
 tests/**/obj/
+launcher/bin/
+launcher/obj/

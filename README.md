@@ -27,6 +27,37 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 - no save sharing, no mid campaign join
 - dragonfall has a trigger op (`Set Hack Status On Matrix Node Object`) that hong kong doesnt have, some missing audio bundles
 
+## quick start (the launcher)
+
+no powershell, no command line. grab `ShadowrunCoopLauncher.exe` from the [releases](https://github.com/JizzyRivers/shadowrun-coop/releases) page, double click it. u need a steam copy of shadowrun hong kong, thats it (the exe carries its own .net)
+
+1. **find the game**: it looks through ur steam libraries by itself. if it doesnt find it hit browse and pick the folder with `SRHK.exe`
+2. **install the mod**: one button. backs up the original files first (`.orig`), has a remove button that puts everything back exactly. both players do this once
+3. **host or join**: pick a name, pick host or join. host sends the friend the address + port from the dropdown (copy invite button). friend picks join, types it in. hit launch game. windows firewall asks the first time, press allow
+4. in game both of u pick the same campaign + ur own runner like normal, host goes first
+
+testing alone with two windows? tick the "two copies on this one pc" box and launch twice (that box is the single instance patch, see below)
+
+## playing over the internet
+
+the game talks plain tcp on one port (27055 by default). only the host has to be reachable, the friend just connects out. two ways:
+
+**easy way, a free vpn app (no router stuff)**
+- both of u install the same virtual lan app, tailscale / zerotier / radmin vpn all work
+- join the same network in it. each pc gets a private address (like `100.x.x.x`)
+- host picks "i host" in the launcher, tells the friend their vpn address. friend picks "i join a friend", types it, launch
+
+**router way, port forwarding**
+- on the hosts router forward tcp port 27055 to the hosts pc (the launcher shows ur pcs local address in the dropdown, the one that looks like `192.168.x.x`)
+- friend joins using the hosts public ip (google "what is my ip") and port 27055
+- if ur isp shares one public address between customers (cgnat) forwarding cant work, use the vpn way
+
+**either way**
+- there is no password or encryption. anyone who can reach the hosts port while its waiting can join. only host when ur about to play, only give the address to friends
+- same game version + mod installed + same campaign on both sides, host launches first
+- same house / same wifi? skip all of it, use the address from the dropdown
+- doesnt connect? check address + port, check the host launched first, and read `coop.log` in `SRHK_Data` on both pcs (the launcher has a button for the folder). a wrong version shows up as a rejected connection there
+
 ## how it works
 
 one dll (`CoopMod.dll`, compiled against the games own mono assemblies) and a mono.cecil patcher that puts a handful of IL calls into `Assembly-CSharp.dll`. the patcher always starts from the pristine `.orig` so re-running is safe.
@@ -43,12 +74,13 @@ full message list is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## build
 
-needs a copy of hong kong (steam), the .net sdk (net10 for the patcher), powershell.
+needs a copy of hong kong (steam), the .net sdk (net10), powershell. (u only need this to build from source, players just use the launcher)
 
 ```powershell
 .\build.ps1                      # compile src\*.cs -> out\CoopMod.dll, patch + deploy into the game
 .\build.ps1 -Game "<path to SRHK_Data\Managed>"   # if ur install isnt on D:
 .\build.ps1 -NoDeploy            # compile only
+.\build.ps1 -NoDeploy -Launcher  # also builds out\launcher\ShadowrunCoopLauncher.exe (single file, ~50 mb because it carries .net)
 ```
 
 paths in the scripts default to `D:\Games\Shadowrun Hong Kong\...`, edit them for ur machine. every file the patcher touches gets a `.orig` backup next to it first.
