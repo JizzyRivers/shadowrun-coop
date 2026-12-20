@@ -920,10 +920,10 @@ namespace ShadowrunCoop
             object ipop = FindPopup(true);
             if (ipop != null) { Log.Write("CONVO TEST[driver] item popup is up, pressing confirm (should reach the guest as IPOP)"); Refl.Call(ipop, "OnClickMessage", "confirm"); convoNext = now + 4f; return; }
             if (convoStage == 0 && !live && ConvoStat != null && !statApplied)
-            {   // give ONLY the guest's runner this skill (identically on both machines; test-only, not synced): "Skill_Etq_Security:1"
+            {   // give ONLY the non-driving runner this skill (guest when the host drives, host when the guest drives) (identically on both machines; test-only, not synced): "Skill_Etq_Security:1"
                 statApplied = true; string[] kv = ConvoStat.Split(':');
                 IList hl2 = Players();
-                for (int i = 0; i < hl2.Count; i++) if (hl2[i] != null && !Refl.Bool(hl2[i], "isNPC", true) && WireUid(hl2[i]) == 900)
+                for (int i = 0; i < hl2.Count; i++) if (hl2[i] != null && !Refl.Bool(hl2[i], "isNPC", true) && WireUid(hl2[i]) == (TestConvoGuest ? 101 : 900))
                 {
                     Type st = GameProbe.FindType("StatsUtil"); MethodInfo ss = st.GetMethod("SetSkill", BindingFlags.Public | BindingFlags.Static);
                     ss.Invoke(null, new object[] { hl2[i], Enum.Parse(ss.GetParameters()[1].ParameterType, kv[0]), int.Parse(kv[1]) });

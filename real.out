@@ -1,0 +1,58 @@
+host in scene after 28s; starting guest
+host pid 11596  guest pid 19316; running 110 s
+--- coop.log (sync-relevant)
+23:57:07.586 [coop:11596] launch test: starting 518d7674643431b03f0041ab
+23:57:07.602 [coop:11596] level loaded: 'MainMenu' (0) at +0.0s
+23:57:09.266 [coop:11596] level loaded: 'LoadScene' (1) at +1.7s
+23:57:16.609 [coop:11596] confirm: creation screen idle, requested a fixed male human preview
+23:57:16.629 [coop:11596] confirm: character creation confirmed
+23:57:18.163 [coop:11596] level loaded: 'BlankScene' (3) at +10.6s
+23:57:20.844 [coop:19316] connected to 127.0.0.1:27055
+23:57:20.850 [coop:11596] connected: Guest joined
+23:57:20.851 [coop:11596] host seed 36965921
+23:57:20.937 [coop:19316] connected to host Host
+23:57:20.938 [coop:19316] seed set 36965921
+23:57:35.682 [coop:19316] launch test: starting 518d7674643431b03f0041ab
+23:57:35.697 [coop:19316] level loaded: 'MainMenu' (0) at +0.0s
+23:57:37.358 [coop:19316] level loaded: 'LoadScene' (1) at +1.7s
+23:57:44.705 [coop:19316] confirm: creation screen idle, requested a fixed male human preview
+23:57:44.724 [coop:19316] confirm: character creation confirmed
+23:57:46.269 [coop:19316] level loaded: 'BlankScene' (3) at +10.6s
+23:57:50.638 [coop:19316] companion spawned: 'Test Runner' as local uid 900 (wire 101), 22 players now
+23:57:50.639 [coop:19316] both peers in scene, 22 players here
+23:57:50.662 [coop:11596] both peers in scene, 22 players here
+23:58:00.629 [coop:19316] CONVO TEST gave Test Runner Skill_Etq_Security=1 (the other runner has none)
+23:58:00.633 [coop:19316] CONVO TEST[driver Client] interacting with 6b8cbdd43064344810005a9a (InteractionType_Conversation)
+23:58:00.636 [coop:19316] send G1 INT|900|6b8cbdd43064344810005a9a|G
+23:58:00.639 [coop:19316] conversation started, controlled by Client
+23:58:00.646 [coop:11596] conversation started, controlled by Client
+23:58:00.654 [coop:11596] replay G1 INT|900|6b8cbdd43064344810005a9a|G
+23:58:00.897 [coop:19316] conversation check passed by Test Runner (not Guest Runner)
+23:58:02.135 [coop:19316] CONVO TEST diag: live=True locked=True wait=False responses=6
+23:58:03.643 [coop:19316] SKILLPROBE link 0 [The coroner, Dresden, sent me over.] alone: Guest Runner=True Test Runner=True => any=True (starter Guest Runner)
+23:58:03.644 [coop:19316] SKILLPROBE link 1 [{{GM}}Lie{{/GM}} I'm here to check the site for spectral DNA] alone: Guest Runner=True Test Runner=True => any=True (starter Guest Runner)
+23:58:03.648 [coop:19316] SKILLPROBE link 2 [{{CC}}Item{{/CC}} Long night, eh? You looked cold, so I pick] alone: Guest Runner=False Test Runner=False => any=False (starter Guest Runner)
+23:58:03.650 [coop:19316] SKILLPROBE link 3 [{{CC}}Bribe: A100{{/CC}} Meet my friend, Mr. Credstick. We j] alone: Guest Runner=False Test Runner=False => any=False (starter Guest Runner)
+23:58:03.652 [coop:19316] conversation check passed by Test Runner (not Guest Runner)
+23:58:03.653 [coop:19316] SKILLPROBE link 4 [{{CC}}Etiquette: Security{{/CC}} What, they didn't radio you] alone: Guest Runner=False Test Runner=True => any=True (starter Guest Runner)
+23:58:03.655 [coop:19316] SKILLPROBE link 5 [Nothing, just passing by.] alone: Guest Runner=True Test Runner=True => any=True (starter Guest Runner)
+23:58:03.657 [coop:19316] CONVO TEST[driver] choosing response #4 of 6
+23:58:03.658 [coop:19316] send G2 CVS|sel,4
+23:58:03.661 [coop:11596] replay G2 CVS|sel,4
+23:58:05.147 [coop:19316] SKILLPROBE link 0 [{{CC}}Etiquette: Security{{/CC}} C'mon... clearly I'm not wi] alone: Guest Runner=True Test Runner=True => any=True (starter Guest Runner)
+23:58:05.149 [coop:19316] CONVO TEST[driver] choosing response #4 of 1
+23:58:05.150 [coop:19316] send G3 CVS|sel,0
+23:58:05.152 [coop:11596] replay G3 CVS|sel,0
+23:58:05.661 [coop:11596] CONVO TEST[Host] trying to click Continue (should be blocked)
+23:58:05.663 [coop:11596] blocked: this conversation is controlled by the Client
+23:58:06.648 [coop:19316] CONVO TEST diag: live=True locked=False wait=True responses=0
+23:58:06.649 [coop:19316] CONVO TEST[driver] continue
+23:58:06.651 [coop:19316] send G4 CVS|cont
+23:58:06.654 [coop:11596] replay G4 CVS|cont
+23:58:07.703 [coop:11596] send H1 NMOV|116,-79,41
+23:58:07.713 [coop:19316] replay H1 NMOV|116,-79,41 (warp, now at -78,40)
+23:58:07.713 [coop:11596] send H2 NEND|116
+23:58:07.716 [coop:19316] replay H2 NEND|116
+23:58:08.148 [coop:19316] CONVO TEST: conversation finished after 3 inputs
+23:58:12.721 [coop:11596] SYNC OK applied=6 state=444e0e64
+--- unity log: exceptions
