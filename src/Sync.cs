@@ -169,20 +169,20 @@ namespace ShadowrunCoop
         /// <summary>Evaluate a link as if runner p were the one talking: swaps the conversation's player and, for "Get Map Item (Player)" checks (looked up by spawn number), p's spawn number with whoever holds slot 0.</summary>
         public static bool EvalAs(object cm, object link, object p)
         {
-            object ci = Refl.Get(p, "thisCharacterInstance"); object holder = null, hci = null;
-            int mine = Refl.Int(ci, "pc_spawn_number", 0);
+            // make p the only human holding spawn slot 0 (two runners can both hold 0; the lookup then picks the first in the list), restore afterwards
+            object ci = Refl.Get(p, "thisCharacterInstance"); int mine = Refl.Int(ci, "pc_spawn_number", 0);
+            List<object> demoted = new List<object>(); List<int> old = new List<int>();
             IList l = Players();
             for (int i = 0; l != null && i < l.Count; i++)
             {
                 object h = l[i]; if (h == null || h == p || Refl.Bool(h, "isNPC", true)) continue;
-                object c = Refl.Get(h, "thisCharacterInstance");
-                if (Refl.Int(c, "pc_spawn_number", -1) == 0) { holder = h; hci = c; break; }
+                object c = Refl.Get(h, "thisCharacterInstance"); int n = Refl.Int(c, "pc_spawn_number", -1);
+                if (n == 0) { demoted.Add(c); old.Add(n); Refl.Set(c, "pc_spawn_number", mine != 0 ? mine : -1); }
             }
-            bool swapped = holder != null && mine != 0;
-            if (swapped) { Refl.Set(ci, "pc_spawn_number", 0); Refl.Set(hci, "pc_spawn_number", mine); }
+            if (mine != 0) Refl.Set(ci, "pc_spawn_number", 0);
             Refl.Set(cm, "thisPlayer", p);
             try { return (bool)Refl.Call(cm, "EvaluateLink", link); }
-            finally { if (swapped) { Refl.Set(ci, "pc_spawn_number", mine); Refl.Set(hci, "pc_spawn_number", 0); } }
+            finally { if (mine != 0) Refl.Set(ci, "pc_spawn_number", mine); for (int i = 0; i < demoted.Count; i++) Refl.Set(demoted[i], "pc_spawn_number", old[i]); }
         }
 
         /// <summary>A conversation option is available if ANY human runner meets its conditions (skills, items, whatever the link checks).</summary>
@@ -957,11 +957,14 @@ namespace ShadowrunCoop
                 Type statsT = GameProbe.FindType("StatsUtil"), skillT = GameProbe.FindType("isogame.Skill") ?? GameProbe.FindType("Skill"), actorT = GameProbe.FindType("Actor");
                 MethodInfo setS = statsT.GetMethod("SetSkill", BindingFlags.Public | BindingFlags.Static);
                 skillT = setS.GetParameters()[1].ParameterType;
+                MethodInfo setA = statsT.GetMethod("SetAttribute", BindingFlags.Public | BindingFlags.Static); Type attrT = setA.GetParameters()[1].ParameterType;
+                MethodInfo getA = null; foreach (MethodInfo m2 in statsT.GetMethods(BindingFlags.Public | BindingFlags.Static)) if (m2.Name == "GetAttribute" && m2.GetParameters().Length == 4 && m2.GetParameters()[0].ParameterType == actorT) { getA = m2; break; }
                 MethodInfo getS = null; foreach (MethodInfo m in statsT.GetMethods(BindingFlags.Public | BindingFlags.Static)) if (m.Name == "GetSkill" && m.GetParameters().Length >= 2 && m.GetParameters()[0].ParameterType == actorT) { getS = m; break; }
                 MethodInfo load = null; for (Type t = cmT; t != null && load == null; t = t.BaseType) load = t.GetMethod("LoadConversationFromDef", BindingFlags.Public | BindingFlags.Static);
                 Log.Write("SKILLTEST setS=" + (setS != null) + " getS=" + (getS != null) + " load=" + (load != null));
-                string[] ids = { "51aa6b53623331c40100159e", "51cb142a6233317810005f36", "51d1a24b6233318c12006406", "51d1d5d26233311811007a5d", "6079ba346233317c16000064", "ff03fac93064668409005f20", "51a7b5663561644c0e006fd9" };
+                string[] ids = { "51aa6b53623331c40100159e", "51cb142a6233317810005f36", "51d1a24b6233318c12006406", "51d1d5d26233311811007a5d", "6079ba346233317c16000064", "ff03fac93064668409005f20", "51a7b5663561644c0e006fd9", "519ce41d623331c81f003dac", "51ad8467633635580a00179e", "51b153a96336355417001692", "51bcdf80356164580b00167e", "51d21a8f623331a019004926", "51d34f96623331dc10005876", "860024c7303031e4160044bd", "aa3ffe88623331441b0031ac", "51a5703a396163240d007b09", "51a7ecc53561649c15006f37" };
                 object origPlayer = Refl.Get(cm, "thisPlayer");
+                foreach (object h in hum) Log.Write("SKILLTEST spawn numbers: " + Refl.Get(h, "actorName") + " wire " + WireUid(h) + " local " + Refl.Int(h, "actorUID", -1) + " pc_spawn_number=" + Refl.Int(Refl.Get(h, "thisCharacterInstance"), "pc_spawn_number", -9));
                 string A = Refl.Get(hum[0], "actorName") + "", B = Refl.Get(hum[1], "actorName") + "";
                 int fails = 0, rows = 0;
                 foreach (string id in ids)
@@ -970,27 +973,29 @@ namespace ShadowrunCoop
                     if (conv == null) { Log.Write("SKILLTEST convo " + id + " not found"); continue; }
                     foreach (object node in (IList)Refl.Get(conv, "nodes"))
                         foreach (object link in (IList)Refl.Get(node, "branches"))
-                        {
+                        try {
                             string txt = Refl.Get(link, "responseText") + "";
                             Match m = Regex.Match(txt, @"\{\{CC\}\}\s*(?:Etiquette:\s*(\w+)|(\w+):\s*\d+)\s*\{\{/CC\}\}");
                             if (!m.Success) continue;
                             string nm = m.Groups[1].Success ? "Skill_Etq_" + m.Groups[1].Value : "Skill_" + m.Groups[2].Value;
-                            object sk; try { sk = Enum.Parse(skillT, nm); } catch (Exception pe) { Log.Write("SKILLTEST skip " + nm + ": " + pe.Message + " skillT=" + skillT); continue; }   // attribute checks (Strength...) are not skills
-                            int[] bef = new int[2]; for (int k = 0; k < 2; k++) bef[k] = (int)getS.Invoke(null, getS.GetParameters().Length == 4 ? new object[] { hum[k], sk, true, false } : new object[] { hum[k], sk, true });
+                            object sk; bool isAttr = false;
+                            try { sk = Enum.Parse(skillT, nm); } catch { try { nm = "Attribute_" + m.Groups[2].Value; sk = Enum.Parse(attrT, nm); isAttr = true; } catch (Exception pe) { Log.Write("SKILLTEST skip " + nm + ": " + pe.Message); continue; } }
+                            MethodInfo setX = isAttr ? setA : setS;
+                            int[] bef = new int[2]; for (int k = 0; k < 2; k++) bef[k] = (int)(isAttr ? getA : getS).Invoke(null, new object[] { hum[k], sk, true, false });
                             int need = -1;   // find the gate by raising one runner's skill until the check passes alone
-                            setS.Invoke(null, new object[] { hum[1], sk, 0 });
+                            setX.Invoke(null, new object[] { hum[1], sk, 0 });
                             Refl.Set(cm, "thisPlayer", hum[0]);
-                            for (int lv = 0; lv <= 8 && need < 0; lv++)
+                            for (int lv = 0; lv <= 10 && need < 0; lv++)
                             {
-                                setS.Invoke(null, new object[] { hum[0], sk, lv });
+                                setX.Invoke(null, new object[] { hum[0], sk, lv });
                                 inEval = true; try { if (EvalAs(cm, link, hum[0])) need = lv; } finally { inEval = false; }
                             }
-                            if (need < 0) { Log.Write("SKILLTEST " + nm + ": gate not reachable by level alone, skipped"); for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, bef[k] }); continue; }
+                            if (need < 0) { Log.Write("SKILLTEST " + id.Substring(0, 6) + " " + nm + ": gate not reachable by level alone, skipped"); for (int k = 0; k < 2; k++) setX.Invoke(null, new object[] { hum[k], sk, bef[k] }); continue; }
                             int[][] cases = { new[] { 0, 0 }, new[] { need, 0 }, new[] { 0, need } };
                             string res = "";
                             foreach (int[] c in cases)
                             {
-                                for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, c[k] });
+                                for (int k = 0; k < 2; k++) setX.Invoke(null, new object[] { hum[k], sk, c[k] });
                                 string r = "[" + c[0] + "," + c[1] + "]";
                                 for (int st = 0; st < 2; st++)
                                 {
@@ -1003,9 +1008,10 @@ namespace ShadowrunCoop
                                 }
                                 res += r + " | ";
                             }
-                            for (int k = 0; k < 2; k++) setS.Invoke(null, new object[] { hum[k], sk, bef[k] });
-                            Log.Write("SKILLTEST " + nm + ">=" + need + " (" + A + "," + B + ") " + res);
+                            for (int k = 0; k < 2; k++) setX.Invoke(null, new object[] { hum[k], sk, bef[k] });
+                            Log.Write("SKILLTEST " + id.Substring(0, 6) + " " + nm + ">=" + need + " (" + A + "," + B + ") " + res);
                         }
+                        catch (Exception le) { Log.Write("SKILLTEST link failed in " + id.Substring(0, 6) + ": " + (le.InnerException ?? le).Message + " @ " + ((le.InnerException ?? le).StackTrace + "").Replace("\n", " ").Substring(0, 200)); }
                 }
                 Refl.Set(cm, "thisPlayer", origPlayer);
                 Log.Write("SKILLTEST done: " + rows + " evaluations, " + fails + " wrong (any must equal 'some runner has the skill')");
