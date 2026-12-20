@@ -83,6 +83,7 @@ there are no unit tests, the tests are two game windows doing things by themselv
 | `test-convo.ps1` | popup then a conversation the host starts, guest click must be blocked |
 | `test-convo-guest.ps1` | same but the guests runner starts it and drives, now the host click must be blocked |
 | `test-skill.ps1` | gives the two runners different decking / etiquette levels and checks the any-player check on 17 real convos: decking, etiquette and strength / charisma / intelligence / quickness gates (about 350 checks, 2 wrong, one odd option) |
+| `test-skill-real.ps1` | real scene (barrens lonestar guard): only the guests runner has etiquette security, host talks, the gated option still shows up and plays out on both |
 
 keep ur hands off the windows while they run, clicking in them pollutes the test. logs land in `SRHK_Data\coop.log` (both instances write to it, lines are tagged with the pid).
 

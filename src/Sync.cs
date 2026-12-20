@@ -904,7 +904,7 @@ namespace ShadowrunCoop
         }
 
         // ------------------------------------------------------------ conversation test (-coop-convo)
-        public static bool TestConvo, TestConvoGuest; public static string ConvoPick, ConvoStat; static float convoDiag; static object probedNode; static int convoStage, convoSteps; static float convoNext;
+        public static bool TestConvo, TestConvoGuest; public static string ConvoPick, ConvoStat; public static int ConvoChoose = -1; static bool statApplied; static float convoDiag; static object probedNode; static int convoStage, convoSteps; static float convoNext;
         static void DriveConvo(float now)
         {
             if (!TestConvo || readyAt < 0 || !placed || now < Mathf.Max(convoNext, readyAt + 10f)) return;
@@ -919,6 +919,17 @@ namespace ShadowrunCoop
             convoNext = now + 1.5f;
             object ipop = FindPopup(true);
             if (ipop != null) { Log.Write("CONVO TEST[driver] item popup is up, pressing confirm (should reach the guest as IPOP)"); Refl.Call(ipop, "OnClickMessage", "confirm"); convoNext = now + 4f; return; }
+            if (convoStage == 0 && !live && ConvoStat != null && !statApplied)
+            {   // give ONLY the guest's runner this skill (identically on both machines; test-only, not synced): "Skill_Etq_Security:1"
+                statApplied = true; string[] kv = ConvoStat.Split(':');
+                IList hl2 = Players();
+                for (int i = 0; i < hl2.Count; i++) if (hl2[i] != null && !Refl.Bool(hl2[i], "isNPC", true) && WireUid(hl2[i]) == 900)
+                {
+                    Type st = GameProbe.FindType("StatsUtil"); MethodInfo ss = st.GetMethod("SetSkill", BindingFlags.Public | BindingFlags.Static);
+                    ss.Invoke(null, new object[] { hl2[i], Enum.Parse(ss.GetParameters()[1].ParameterType, kv[0]), int.Parse(kv[1]) });
+                    Log.Write("CONVO TEST gave " + Refl.Get(hl2[i], "actorName") + " " + kv[0] + "=" + kv[1] + " (the other runner has none)");
+                }
+            }
             if (convoStage == 0 && !live)
             {
                 UnityEngine.Object[] all = UnityEngine.Object.FindObjectsOfType(GameProbe.FindType("InteractableObject"));
@@ -934,7 +945,7 @@ namespace ShadowrunCoop
             if (!live || (bool)Refl.Call(cm, "IsInputLocked")) return;
             ProbeLinks(cm);
             IList rl = Refl.Get(cm, "responseList") as IList;
-            if (rl != null && rl.Count > 0) { Log.Write("CONVO TEST[driver] choosing response 0 of " + rl.Count); convoSteps++; Refl.Call(cm, "SelectResponse", Refl.Int(rl[0], "index", 0)); }
+            if (rl != null && rl.Count > 0) { Log.Write("CONVO TEST[driver] choosing response " + (ConvoChoose >= 0 ? "#" + ConvoChoose : "0") + " of " + rl.Count); convoSteps++; object r0 = rl[0]; foreach (object r in rl) if (ConvoChoose >= 0 && Refl.Int(r, "index", -1) == ConvoChoose) r0 = r; Refl.Call(cm, "SelectResponse", Refl.Int(r0, "index", 0)); }
             else if (Refl.Bool(cm, "waitForContinue", false)) { Log.Write("CONVO TEST[driver] continue"); convoSteps++; Refl.Call(cm, "Continue", false); }
         }
 
@@ -1039,7 +1050,7 @@ namespace ShadowrunCoop
                         for (int k = 0; k < l.Count; k++)
                         {
                             object p = l[k]; if (p == null || Refl.Bool(p, "isNPC", true)) continue;
-                            Refl.Set(cm, "thisPlayer", p); per += Refl.Get(p, "actorName") + "=" + (bool)Refl.Call(cm, "EvaluateLink", link) + " ";
+                            per += Refl.Get(p, "actorName") + "=" + EvalAs(cm, link, p) + " ";
                         }
                     }
                     finally { Refl.Set(cm, "thisPlayer", orig); inEval = false; }

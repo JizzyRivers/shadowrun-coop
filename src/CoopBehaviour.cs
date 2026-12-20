@@ -59,6 +59,8 @@ namespace ShadowrunCoop
                 if (a[i] == "-coop-gun" && i + 1 < a.Length) GameProbe.GiveGun = a[i + 1];
                 if (a[i] == "-coop-skilltest") Sync.TestSkill = true;
                 if (a[i] == "-coop-convo") Sync.TestConvo = true;
+                if (a[i] == "-coop-convo-stat" && i + 1 < a.Length) Sync.ConvoStat = a[++i];
+                if (a[i] == "-coop-convo-choose" && i + 1 < a.Length) Sync.ConvoChoose = int.Parse(a[++i]);
                 if (a[i] == "-coop-convo-pick" && i + 1 < a.Length) Sync.ConvoPick = a[++i];
                 if (a[i] == "-coop-convo-guest") { Sync.TestConvo = true; Sync.TestConvoGuest = true; }
                 if (a[i] == "-coop-combat") Sync.TestCombat = true;
