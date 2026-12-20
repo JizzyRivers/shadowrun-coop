@@ -125,6 +125,19 @@ public static class Patch
             il2.InsertBefore(first2, il2.Create(OpCodes.Call, Coop("Sync", "EvalAny", "System.Object", "System.Object")));
             il2.InsertBefore(first2, il2.Create(OpCodes.Ret));
             log("2e. any-player conversation checks in ConversationManager.EvaluateLink");
+
+            // 2f. the next scene's path lives in PlayerPrefs ("s_autoLoadFile"), shared by every copy of the game on one pc: the first copy to load a scene
+            //     reads AND clears it, the second then loads an empty path (hangs). Keep it in this process's memory instead.
+            var settingsT = mod.GetType("Settings");
+            foreach (var pair in new[] { ("WriteScenePath", "SetScenePath"), ("ReadScenePath", "GetScenePath"), ("ClearScenePath", "ClearScenePath") })
+            {
+                var sm = settingsT.Methods.First(m => m.Name == pair.Item1);
+                var ils = sm.Body.GetILProcessor(); var f0 = sm.Body.Instructions[0];
+                if (sm.Parameters.Count == 1) { ils.InsertBefore(f0, ils.Create(OpCodes.Ldarg_0)); ils.InsertBefore(f0, ils.Create(OpCodes.Call, Coop("Sync", pair.Item2, "System.String"))); }
+                else ils.InsertBefore(f0, ils.Create(OpCodes.Call, Coop("Sync", pair.Item2)));
+                ils.InsertBefore(f0, ils.Create(OpCodes.Ret));
+                log("2f. per-process scene path in Settings." + pair.Item1);
+            }
         }
 
         // 3. AbilityManager.ActivateAbility overloads

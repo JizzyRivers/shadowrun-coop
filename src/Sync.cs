@@ -445,6 +445,7 @@ namespace ShadowrunCoop
             {
                 if (line.StartsWith("SEED|")) { SetSeed(int.Parse(line.Substring(5))); Log.Write("seed set " + globalSeed); return; }
                 if (line == "READY") { peerReady = true; return; }
+                if (line.StartsWith("OWNPOS|")) { string[] xy = line.Substring(7).Split(','); postGX = int.Parse(xy[0]); postGY = int.Parse(xy[1]); return; }
                 if (line.StartsWith("SCENE|")) { LoadScene(line.Substring(6)); return; }
                 if (line.StartsWith("CHAR|")) { if (peerChar == null) { string[] cp = line.Split(new char[] { '|' }, 3); string[] xy = cp[1].Split(','); peerTileX = int.Parse(xy[0]); peerTileY = int.Parse(xy[1]); peerChar = Convert.FromBase64String(cp[2]); Log.Write("got peer character (" + peerChar.Length + " bytes)"); } return; }
                 if (line.StartsWith("CHK|")) { OnPeerCheck(line); return; }
@@ -810,6 +811,11 @@ namespace ShadowrunCoop
             if (!conn) return;
 
             selfReady = InScene();
+            // a scene change (the game reloads everything, both runners come back from the party save at spawn points in each machine's own slot order):
+            // detect it, wait for both sides to be in the new scene again, then the host re-places both runners and the guest just replays the WARPs
+            if (!selfReady && wasSelfReady && placed && !SharedControl) { placed = false; postScene = true; readyAt = -1f; peerReady = false; postStage = 0; Log.Write("scene change: waiting for both machines to load"); }
+            wasSelfReady = selfReady;
+            DrivePostScene(now);
             if (spawnLogAt > 0 && spawnLogN < 3 && now > spawnLogAt + 1f + spawnLogN * 1.5f)
             {
                 spawnLogN++;
@@ -823,7 +829,7 @@ namespace ShadowrunCoop
             if (selfReady && peerReady && readyAt < 0) { readyAt = now; Log.Write("both peers in scene, " + Players().Count + " players here"); }
 
             if (selfReady && now > nextWatch) { nextWatch = now + 0.5f; WatchWorld(now); }
-            if (selfReady && placed && now > nextChk) { nextChk = now + 2f; SendCheck(now); }
+            if (selfReady && placed && !postScene && now > nextChk) { nextChk = now + 2f; SendCheck(now); }
             DriveScene(now); DriveConvo(now); DriveSkill(now);
             if (TestMoves && sceneStage == 0 && readyAt > 0 && (Net.Role == Role.Host || testStage < 1)) DriveTest(now);   // guest tries once: must be blocked
         }
@@ -892,6 +898,55 @@ namespace ShadowrunCoop
             object gp = Refl.Get(tile, "gridPos");
             SendLocal("WARP|" + WireUid(unit) + "," + Refl.Int(gp, "x", 0) + "," + Refl.Int(gp, "y", 0));
             Refl.Call(Refl.Get(unit, "motor"), "WarpTo", tile, 2, -1, 0f);
+        }
+
+        // Settings.Write/Read/ClearScenePath are redirected here (patcher 2f): two game copies on one pc share PlayerPrefs, so the next-scene path must not live there.
+        static string scenePathMem; static bool scenePathInit;
+        static void InitScenePath() { if (!scenePathInit) { scenePathInit = true; try { scenePathMem = PlayerPrefs.GetString("s_autoLoadFile", string.Empty); } catch { scenePathMem = string.Empty; } } }
+        public static void SetScenePath(string f) { InitScenePath(); scenePathMem = f; }
+        public static string GetScenePath() { InitScenePath(); return scenePathMem ?? string.Empty; }
+        public static void ClearScenePath() { InitScenePath(); scenePathMem = string.Empty; }
+
+        static bool wasSelfReady, postScene; static int postStage; static float postAt; static int postGX = int.MinValue, postGY;
+        /// <summary>After a scene change both runners come back at spawn points in each machine's own slot order. Same idea as the first placement: the guest's own runner
+        /// stays where it is (the guest never warps its own unit, that is unreliable), the host moves its runner next to it (WARP, replayed on both) and puts its copy of the
+        /// guest's runner on the guest's tile.</summary>
+        static void DrivePostScene(float now)
+        {
+            if (!postScene || readyAt < 0) return;
+            if (postStage == 0) { postStage = 1; postAt = now + 3f; return; }
+            if (now < postAt) return;
+            if (postStage == 1)
+            {
+                if (Net.Role == Role.Client)
+                {
+                    object own = null; IList pl = Players();
+                    for (int i = 0; i < pl.Count; i++) if (pl[i] != null && !Refl.Bool(pl[i], "isNPC", true) && Owns(pl[i])) { own = pl[i]; break; }
+                    object gp = own == null ? null : Refl.Get(Refl.Get(own, "ActiveTile"), "gridPos");
+                    if (gp != null) Net.Send("OWNPOS|" + Refl.Int(gp, "x", 0) + "," + Refl.Int(gp, "y", 0));
+                    postStage = 2; postAt = now + 6f; return;
+                }
+                if (postGX == int.MinValue) { postAt = now + 0.5f; return; }   // host waits for the guest's tile
+                object gTile = GetTile(postGX, postGY); object hostUnit = null; IList l = Players();
+                for (int i = 0; i < l.Count; i++) if (l[i] != null && !Refl.Bool(l[i], "isNPC", true) && WireUid(l[i]) == 101) hostUnit = l[i];
+                Replaying = true;
+                try { object n = Refl.Call(Grid(), "LookForWalkableFromTile", gTile, 1, 6, null); HostWarp(hostUnit, n); Log.Write("after scene change: guest runner at " + postGX + "," + postGY + ", host runner to " + TileStr(n)); }
+                finally { Replaying = false; }
+                postStage = 2; postAt = now + 2.5f; return;
+            }
+            if (postStage == 2)
+            {
+                if (Net.Role == Role.Host)
+                {
+                    object gTile = GetTile(postGX, postGY); object guestUnit = null; IList l = Players();
+                    for (int i = 0; i < l.Count; i++) if (l[i] != null && !Refl.Bool(l[i], "isNPC", true) && WireUid(l[i]) == 900) guestUnit = l[i];
+                    Replaying = true;
+                    try { WarpIfNeeded(guestUnit, gTile); } finally { Replaying = false; }
+                    postAt = now + 3f; postStage = 3; return;
+                }
+                postStage = 3; postAt = now; return;
+            }
+            placed = true; postScene = false; postGX = int.MinValue; Log.Write("scene change done");
         }
 
         static void LoadScene(string file)
@@ -1066,7 +1121,7 @@ namespace ShadowrunCoop
             if (watchFoe != null && now > watchAt) { Log.Write("  foe " + Refl.Int(watchFoe, "actorUID", -1) + " hp now " + Refl.Int(watchFoe, "HP", -1)); watchFoe = null; }
             if (TestScene != null && sceneStage == 0 && Net.Role == Role.Host && readyAt > 0 && companionDone && now > readyAt + 8f)
             { Net.Send("SCENE|" + TestScene); LoadScene(TestScene); return; }
-            if (GameProbe.StartScene != null && sceneStage == 0 && readyAt > 0 && companionDone) { sceneStage = 2; combatNext = now + 8f; Log.Write("combat scene ready: " + Players().Count + " units"); }
+            if (GameProbe.StartScene != null && TestScene == null && sceneStage == 0 && readyAt > 0 && companionDone) { sceneStage = 2; combatNext = now + 8f; Log.Write("combat scene ready: " + Players().Count + " units"); }
             if (sceneStage == 1 && now > sceneAt + 25f && selfReady && peerReady) { sceneStage = 2; combatNext = now + 5f; Log.Write("combat scene ready: " + Players().Count + " units"); }
             if (sceneStage != 2 || !TestCombat || combatShots >= 10 || now < combatNext) return;
             if (!IsIdle(now)) return;

@@ -19,7 +19,7 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 ## what doesnt / untested
 
 - the guests runner on the hosts screen is the real character but the guests PlayerZero is still ur own runner, so script stuff that talks about "the main character" is wrong on one side
-- changing scenes mid session hangs the guest on the loading screen (soundmanager nre in sceneloader). starting in a scene works, walking through a transition doesnt yet
+- scene changes: both machines now load the new scene and the runners get re placed (tested host triggered load of a second scene, ends in `SYNC OK`). only tested with the forced load test, not by walking into a real transition region yet. needs the fresh install (the patcher now keeps the next scene path per process, two copies on one pc used to fight over it in playerprefs)
 - item popup inventory drags, skill check dice inside conversations: not tested
 - enemy ap is not mirrored on the guest, scripted (non ai) npc movement still runs on both sides
 - tested in a few scenes with a few enemies for a few turns, not a whole mission
@@ -117,6 +117,7 @@ there are no unit tests, the tests are two game windows doing things by themselv
 | `test-skill.ps1` | gives the two runners different decking / etiquette levels and checks the any-player check on 17 real convos: decking, etiquette and strength / charisma / intelligence / quickness gates (about 350 checks, 2 wrong, one odd option) |
 | `test-skill-real.ps1` | real scene (barrens lonestar guard): only the guests runner has etiquette security, host talks, the gated option still shows up and plays out on both |
 | `test-skill-real-guest.ps1` | same but the guest starts the talk and only the hosts runner has the skill |
+| `test-transition.ps1` | host loads a second scene mid session, both machines have to load it and agree afterwards |
 
 keep ur hands off the windows while they run, clicking in them pollutes the test. logs land in `SRHK_Data\coop.log` (both instances write to it, lines are tagged with the pid).
 
