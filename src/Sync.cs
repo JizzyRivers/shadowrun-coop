@@ -885,36 +885,37 @@ namespace ShadowrunCoop
         }
 
         // ------------------------------------------------------------ conversation test (-coop-convo)
-        public static bool TestConvo; static float convoDiag; static int convoStage, convoSteps; static float convoNext;
+        public static bool TestConvo, TestConvoGuest; static float convoDiag; static int convoStage, convoSteps; static float convoNext;
         static void DriveConvo(float now)
         {
             if (!TestConvo || readyAt < 0 || !placed || now < Mathf.Max(convoNext, readyAt + 10f)) return;
             object cm; bool live = CvsLive(out cm);
-            if (Net.Role == Role.Client)
-            {   // the guest tries to click through once: it must be ignored because the host controls this conversation
+            Role drv = TestConvoGuest ? Role.Client : Role.Host;
+            if (Net.Role != drv)
+            {   // the other side tries to click through once: it must be ignored because the driving side controls this conversation
                 if (live && convoStage == 0 && !(bool)Refl.Call(cm, "IsInputLocked") && Refl.Bool(cm, "waitForContinue", false))
-                { convoStage = 1; Log.Write("CONVO TEST[Client] trying to click Continue (should be blocked)"); Refl.Call(cm, "Continue", false); }
+                { convoStage = 1; Log.Write("CONVO TEST[" + Net.Role + "] trying to click Continue (should be blocked)"); Refl.Call(cm, "Continue", false); }
                 return;
             }
             convoNext = now + 1.5f;
             object ipop = FindPopup(true);
-            if (ipop != null) { Log.Write("CONVO TEST[Host] item popup is up, pressing confirm (should reach the guest as IPOP)"); Refl.Call(ipop, "OnClickMessage", "confirm"); convoNext = now + 4f; return; }
+            if (ipop != null) { Log.Write("CONVO TEST[driver] item popup is up, pressing confirm (should reach the guest as IPOP)"); Refl.Call(ipop, "OnClickMessage", "confirm"); convoNext = now + 4f; return; }
             if (convoStage == 0 && !live)
             {
                 UnityEngine.Object[] all = UnityEngine.Object.FindObjectsOfType(GameProbe.FindType("InteractableObject"));
                 object pick = null; string typ = "";
                 foreach (UnityEngine.Object o in all) { string t = Refl.Get(o, "interactionType") + ""; if (t.Contains("Conversation") && Refl.Bool(o, "interactionEnabled", false)) { pick = o; typ = t; break; } }
                 if (pick == null) { Log.Write("CONVO TEST: no enabled conversation interactable here"); convoNext = now + 5f; return; }
-                object pz = Refl.Get(UnityEngine.Object.FindObjectOfType(GameProbe.FindType("TurnDirector")), "PlayerZero");
-                Log.Write("CONVO TEST[Host] interacting with " + InteractKey(pick) + " (" + typ + ")");
+                object pz = null; { IList hl = Players(); for (int i = 0; i < hl.Count; i++) if (hl[i] != null && !Refl.Bool(hl[i], "isNPC", true) && Owns(hl[i])) { pz = hl[i]; break; } }
+                Log.Write("CONVO TEST[driver " + Net.Role + "] interacting with " + InteractKey(pick) + " (" + typ + ")");
                 convoStage = 1; Refl.Call(pick, "Interact", pz); return;
             }
             if (convoStage == 1 && now > convoDiag) { convoDiag = now + 4f; Log.Write("CONVO TEST diag: live=" + live + (live ? " locked=" + Refl.Call(cm, "IsInputLocked") + " wait=" + Refl.Bool(cm, "waitForContinue", false) + " responses=" + (Refl.Get(cm, "responseList") as IList).Count : "")); }
             if (convoStage == 1 && !live && convoSteps > 0) { convoStage = 2; Log.Write("CONVO TEST: conversation finished after " + convoSteps + " inputs"); return; }
             if (!live || (bool)Refl.Call(cm, "IsInputLocked")) return;
             IList rl = Refl.Get(cm, "responseList") as IList;
-            if (rl != null && rl.Count > 0) { Log.Write("CONVO TEST[Host] choosing response 0 of " + rl.Count); convoSteps++; Refl.Call(cm, "SelectResponse", Refl.Int(rl[0], "index", 0)); }
-            else if (Refl.Bool(cm, "waitForContinue", false)) { Log.Write("CONVO TEST[Host] continue"); convoSteps++; Refl.Call(cm, "Continue", false); }
+            if (rl != null && rl.Count > 0) { Log.Write("CONVO TEST[driver] choosing response 0 of " + rl.Count); convoSteps++; Refl.Call(cm, "SelectResponse", Refl.Int(rl[0], "index", 0)); }
+            else if (Refl.Bool(cm, "waitForContinue", false)) { Log.Write("CONVO TEST[driver] continue"); convoSteps++; Refl.Call(cm, "Continue", false); }
         }
 
         static void DriveScene(float now)

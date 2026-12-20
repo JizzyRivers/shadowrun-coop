@@ -58,6 +58,7 @@ namespace ShadowrunCoop
                 if (a[i] == "-coop-startscene" && i + 1 < a.Length) GameProbe.StartScene = a[i + 1];
                 if (a[i] == "-coop-gun" && i + 1 < a.Length) GameProbe.GiveGun = a[i + 1];
                 if (a[i] == "-coop-convo") Sync.TestConvo = true;
+                if (a[i] == "-coop-convo-guest") { Sync.TestConvo = true; Sync.TestConvoGuest = true; }
                 if (a[i] == "-coop-combat") Sync.TestCombat = true;
                 if (a[i] == "-coop-scene" && i + 1 < a.Length) Sync.TestScene = a[i + 1];
                 if (a[i] == "-coop-shared") Sync.SharedControl = true;

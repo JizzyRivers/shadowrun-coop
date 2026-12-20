@@ -20,7 +20,7 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 
 - the guests runner on the hosts screen is the real character but the guests PlayerZero is still ur own runner, so script stuff that talks about "the main character" is wrong on one side
 - changing scenes mid session hangs the guest on the loading screen (soundmanager nre in sceneloader). starting in a scene works, walking through a transition doesnt yet
-- guest started conversations, item popup inventory drags, skill check dice inside conversations: not tested
+- item popup inventory drags, skill check dice inside conversations: not tested
 - enemy ap is not mirrored on the guest, scripted (non ai) npc movement still runs on both sides
 - tested in a few scenes with a few enemies for a few turns, not a whole mission
 - dialogue rewrite only knows the common tokens (name, he, his, him, hisher, guy, man, sir, honorific). race / sex tokens are left as the game writes them, and a few lines read a bit odd ("chummers walks in"). the any-player skill check is in and conversations still run with it on, but i havent tested it with two runners that have different stats yet
@@ -80,7 +80,8 @@ there are no unit tests, the tests are two game windows doing things by themselv
 | `test-sync.ps1` | host walks around, guest tries to move the hosts runner (must be blocked), hashes must match |
 | `test-combat.ps1` | enemy scene, both players shoot, host ai fights back |
 | `dotnet run --project tests/multitext` | the dialogue rewriter on its own, no game needed |
-| `test-convo.ps1` | popup then a conversation, guest click must be blocked |
+| `test-convo.ps1` | popup then a conversation the host starts, guest click must be blocked |
+| `test-convo-guest.ps1` | same but the guests runner starts it and drives, now the host click must be blocked |
 
 keep ur hands off the windows while they run, clicking in them pollutes the test. logs land in `SRHK_Data\coop.log` (both instances write to it, lines are tagged with the pid).
 
