@@ -8,7 +8,7 @@ built on hong kong (the newest engine) and it loads the returns and dragonfall c
 
 - host / join, version handshake, ping, F10 panel in game
 - two runners: you each bring ur own character, the guest sees the hosts and vice versa. host owns the first runner, guest owns the second
-- moves, turn ends, abilities, shooting: ur clicks get sent and replayed on the other side, rng is reseeded per command so dice rolls match (same hit chance, same dice roll, same damage)
+- moves, turn ends, abilities, shooting: ur clicks get sent and replayed on the other side, rng is reseeded per command so dice rolls match (same hit chance, same dice roll, same damage). attacks never overlap: if host and guest click a shot at the same moment, one waits for the other to finish resolving (a shot draws its dice seconds after the click, two at once rolled in a different order on each side). host ai also waits for the guests shot
 - enemy ai runs on the host only. the guest silences its own ai and replays what the host ai does (moves, attacks, end turn). this is what fixed the desyncs
 - talking / doors / pickups: interactions replay, conversations have one side in control (host, or whoever started it) and the other sides clicks are ignored, popups press the same button on both
 - multi player dialogue: with 2+ runners in the scene every `$(l.name)` becomes both street names ("rook and vex"), he/she/his/him become they/their/them with the verb fixed ("they look", "they're"), guy/man/sir become chummers. text rewrite lives in `src/MultiText.cs` (pure string code, has its own tests)

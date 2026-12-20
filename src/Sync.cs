@@ -79,6 +79,14 @@ namespace ShadowrunCoop
             catch (Exception e) { Log.Write("CanWalk failed: " + e); return true; }
         }
 
+        // Attack dice are drawn when the shot resolves, seconds after the click. Two attacks in flight at once (host and guest clicking together) drew from the
+        // shared stream in a different order on each machine. So attacks never overlap: a peer's attack waits for ours to finish, and ours is refused while theirs plays.
+        const float ActWindow = 5f;
+        static float lastLocalAct = -100f, lastRemoteAct = -100f, lastBusyLog;
+        public static bool RemoteActing() { return Active && Time.realtimeSinceStartup - lastRemoteAct < ActWindow; }
+        public static bool LocalActing() { return Active && Time.realtimeSinceStartup - lastLocalAct < ActWindow; }
+        static bool IsAttackPayload(string p) { return p.StartsWith("AAT|") || p.StartsWith("AAL|"); }
+
         public static bool CanAct(object src)
         {
             try
@@ -86,6 +94,11 @@ namespace ShadowrunCoop
                 if (!Active || Replaying || src == null) return true;
                 if (Refl.Bool(src, "isNPC", false)) return !(!SharedControl && Net != null && Net.Role == Role.Client);   // guest: NPC abilities only arrive from the host
                 if (!UserInitiated()) return true;
+                if (!SharedControl && RemoteActing())
+                {   // the peer's attack is still resolving here: its dice are drawn over the next seconds, so starting another one now would interleave the two rolls differently on each machine
+                    if (Time.realtimeSinceStartup - lastBusyLog > 2f) { lastBusyLog = Time.realtimeSinceStartup; Log.Write("blocked: the other player's action is still resolving, try again in a moment"); }
+                    return false;
+                }
                 return Owns(src);
             }
             catch (Exception e) { Log.Write("CanAct failed: " + e); return true; }
@@ -359,7 +372,12 @@ namespace ShadowrunCoop
         /// <summary>Veto for the AI entry points: the guest's AI stays silent.</summary>
         public static bool AllowAI(object ai)
         {
-            try { return !(Active && !SharedControl && Net != null && Net.Role == Role.Client); }
+            try
+            {
+                if (!Active || SharedControl || Net == null) return true;
+                if (Net.Role == Role.Client) return false;
+                return !RemoteActing();   // host AI waits while the guest's attack is still resolving (the AI update just retries next frame)
+            }
             catch { return true; }
         }
 
@@ -422,6 +440,7 @@ namespace ShadowrunCoop
             string id = Prefix + (++localCounter);
             SyncRandom.Reseed(SeedFor(id));       // reseed BEFORE the action rolls anything; the peer does the same on receipt
             Applied++; lastCommandAt = Time.realtimeSinceStartup;
+            if (IsAttackPayload(payload)) lastLocalAct = Time.realtimeSinceStartup;
             Net.Send("CMD|" + id + "|" + payload);
             Log.Write("send " + id + " " + payload);
         }
@@ -445,6 +464,7 @@ namespace ShadowrunCoop
             {
                 if (line.StartsWith("SEED|")) { SetSeed(int.Parse(line.Substring(5))); Log.Write("seed set " + globalSeed); return; }
                 if (line == "READY") { peerReady = true; return; }
+                if (line.StartsWith("POSD|")) { postPeerDump = line.Substring(5); return; }
                 if (line.StartsWith("OWNPOS|")) { string[] xy = line.Substring(7).Split(','); postGX = int.Parse(xy[0]); postGY = int.Parse(xy[1]); return; }
                 if (line.StartsWith("SCENE|")) { LoadScene(line.Substring(6)); return; }
                 if (line.StartsWith("CHAR|")) { if (peerChar == null) { string[] cp = line.Split(new char[] { '|' }, 3); string[] xy = cp[1].Split(','); peerTileX = int.Parse(xy[0]); peerTileY = int.Parse(xy[1]); peerChar = Convert.FromBase64String(cp[2]); Log.Write("got peer character (" + peerChar.Length + " bytes)"); } return; }
@@ -459,7 +479,7 @@ namespace ShadowrunCoop
         }
 
         static readonly List<string[]> pending = new List<string[]>();
-        static float pendingSince = -1f, waitSince = -1f;
+        static float pendingSince = -1f, waitSince = -1f, attackWaitSince = -1f;
 
         /// <summary>Replays queued commands in order; a command whose units/tiles don't exist yet (scene still loading) waits.</summary>
         static void Drain()
@@ -480,7 +500,14 @@ namespace ShadowrunCoop
                     if (Time.realtimeSinceStartup - waitSince > 15f) { Log.Write("dropping " + c[0] + " " + c[1] + ": never became possible here"); pending.RemoveAt(0); waitSince = -1f; continue; }
                     return;
                 }
+                if (IsAttackPayload(c[1]) && LocalActing())
+                {   // our own attack is still resolving: let it finish before the peer's starts, so each one draws its dice undisturbed (both machines end up running them in a different order, which is fine)
+                    if (attackWaitSince < 0) attackWaitSince = Time.realtimeSinceStartup;
+                    if (Time.realtimeSinceStartup - attackWaitSince < 2 * ActWindow) return;
+                }
+                attackWaitSince = -1f;
                 waitSince = -1f; pending.RemoveAt(0);
+                if (IsAttackPayload(c[1])) lastRemoteAct = Time.realtimeSinceStartup;
                 SyncRandom.Reseed(SeedFor(c[0]));
                 Replaying = true;
                 try { Replay(c[0], c[1]); }
@@ -678,7 +705,7 @@ namespace ShadowrunCoop
             object t = Refl.Get(pz, "ActiveTile"); object gp = t == null ? null : Refl.Get(t, "gridPos");
             return gp != null && GetTile(Refl.Int(gp, "x", 0), Refl.Int(gp, "y", 0)) != null;   // grid is built around the player
         }
-        static bool Ready() { try { return InScene() && (placed || SharedControl || Net == null || !Net.Connected); } catch { return false; } }
+        static bool Ready() { try { return InScene() && (placed || postScene || SharedControl || Net == null || !Net.Connected); } catch { return false; } }
 
         // ------------------------------------------------------------ guest character
         // Both machines spawn the same second human unit (uid CompanionUid) from a copy of the first runner, once both are in the scene.
@@ -813,7 +840,7 @@ namespace ShadowrunCoop
             selfReady = InScene();
             // a scene change (the game reloads everything, both runners come back from the party save at spawn points in each machine's own slot order):
             // detect it, wait for both sides to be in the new scene again, then the host re-places both runners and the guest just replays the WARPs
-            if (!selfReady && wasSelfReady && placed && !SharedControl) { placed = false; postScene = true; readyAt = -1f; peerReady = false; postStage = 0; Log.Write("scene change: waiting for both machines to load"); }
+            if (!selfReady && wasSelfReady && placed && !SharedControl) { placed = false; postScene = true; readyAt = -1f; peerReady = false; postStage = 0; postTries = 0; postPeerDump = null; Log.Write("scene change: waiting for both machines to load"); }
             wasSelfReady = selfReady;
             DrivePostScene(now);
             if (spawnLogAt > 0 && spawnLogN < 3 && now > spawnLogAt + 1f + spawnLogN * 1.5f)
@@ -843,7 +870,7 @@ namespace ShadowrunCoop
 
         static bool IsIdle(float now)
         {
-            if (now - lastCommandAt < 4f || now - lastDumpChange < 3f) return false;
+            if (now - lastCommandAt < 4f || now - lastDumpChange < 3f || LocalActing() || RemoteActing() || pending.Count > 0) return false;
             IList l = Players();
             for (int i = 0; i < l.Count; i++)
             {
@@ -872,7 +899,8 @@ namespace ShadowrunCoop
         static void SendCheck(float now)
         {
             string d = Dump();
-            Net.Send("CHK|" + Applied + "|" + (IsIdle(now) ? 1 : 0) + "|" + SyncRandom.State.ToString("x8") + "|" + d);
+            bool idle = IsIdle(now);
+            Net.Send("CHK|" + Applied + "|" + (idle ? 1 : 0) + "|" + (idle ? "idle" : SyncRandom.State.ToString("x8")) + "|" + d);
         }
 
         static void OnPeerCheck(string line)
@@ -882,7 +910,8 @@ namespace ShadowrunCoop
             if (!selfReady || !placed) return;
             float now = Time.realtimeSinceStartup;
             if (!peerChkIdle || !IsIdle(now) || peerChkApplied != Applied) return;
-            string mine = SyncRandom.State.ToString("x8") + "|" + Dump();
+            // every command reseeds the stream from its own id, so between commands the stream position carries no meaning (and differs when two attacks ran in a different order on each side): compare the world, not the position
+            string mine = "idle|" + Dump();
             string report = mine == peerChk ? "SYNC OK applied=" + Applied + " state=" + Hash(mine) : "DESYNC applied=" + Applied + "\n    mine : " + mine + "\n    peer : " + peerChk;
             if (report != lastReport) { lastReport = report; Log.Write(report); }
         }
@@ -907,7 +936,7 @@ namespace ShadowrunCoop
         public static string GetScenePath() { InitScenePath(); return scenePathMem ?? string.Empty; }
         public static void ClearScenePath() { InitScenePath(); scenePathMem = string.Empty; }
 
-        static bool wasSelfReady, postScene; static int postStage; static float postAt; static int postGX = int.MinValue, postGY;
+        static object postHostUnit, postN; static int postTries; static string postPeerDump; static bool wasSelfReady, postScene; static int postStage; static float postAt; static int postGX = int.MinValue, postGY;
         /// <summary>After a scene change both runners come back at spawn points in each machine's own slot order. Same idea as the first placement: the guest's own runner
         /// stays where it is (the guest never warps its own unit, that is unreliable), the host moves its runner next to it (WARP, replayed on both) and puts its copy of the
         /// guest's runner on the guest's tile.</summary>
@@ -930,7 +959,7 @@ namespace ShadowrunCoop
                 object gTile = GetTile(postGX, postGY); object hostUnit = null; IList l = Players();
                 for (int i = 0; i < l.Count; i++) if (l[i] != null && !Refl.Bool(l[i], "isNPC", true) && WireUid(l[i]) == 101) hostUnit = l[i];
                 Replaying = true;
-                try { object n = Refl.Call(Grid(), "LookForWalkableFromTile", gTile, 1, 6, null); HostWarp(hostUnit, n); Log.Write("after scene change: guest runner at " + postGX + "," + postGY + ", host runner to " + TileStr(n)); }
+                try { object n = Refl.Call(Grid(), "LookForWalkableFromTile", gTile, 1, 6, null); postHostUnit = hostUnit; postN = n; HostWarp(hostUnit, n); Log.Write("after scene change: guest runner at " + postGX + "," + postGY + ", host runner to " + TileStr(n)); }
                 finally { Replaying = false; }
                 postStage = 2; postAt = now + 2.5f; return;
             }
@@ -945,6 +974,32 @@ namespace ShadowrunCoop
                     postAt = now + 3f; postStage = 3; return;
                 }
                 postStage = 3; postAt = now; return;
+            }
+            if (postStage == 3)
+            {   // verify: a warp that lands on a tile somebody is still leaving gets displaced by one. The guest reports where it sees everyone, the host fixes what differs
+                if (Net.Role == Role.Client)
+                {
+                    Net.Send("POSD|" + Dump());
+                    if (++postTries >= 6) postStage = 4;
+                    postAt = now + 2.5f; return;
+                }
+                if (postPeerDump == null) { postAt = now + 0.5f; return; }
+                string mine = Dump(); bool ok = true;
+                Dictionary<string, string> pr = new Dictionary<string, string>();
+                foreach (string row in postPeerDump.Split(';')) { int c = row.IndexOf(':'); if (c > 0) pr[row.Substring(0, c)] = row; }
+                foreach (string row in mine.Split(';'))
+                {
+                    int c = row.IndexOf(':'); if (c < 0) continue; string key = row.Substring(0, c);
+                    if (!pr.ContainsKey(key) || pr[key] != row) { ok = false; Log.Write("after scene change: " + key + " differs (host " + row + " / guest " + (pr.ContainsKey(key) ? pr[key] : "missing") + ")"); if (key == "0101" && postHostUnit != null && postN != null)
+                    {   // fix whichever copy is off the intended tile N; never warp a copy that is already there (that would displace it)
+                        string want = "0101:" + TileStr(postN) + ",";
+                        if (!row.StartsWith(want)) { Replaying = true; try { WarpIfNeeded(postHostUnit, postN); } finally { Replaying = false; } }
+                        if (!pr.ContainsKey(key) || !pr[key].StartsWith(want)) { object gp = Refl.Get(postN, "gridPos"); SendLocal("WARP|101," + Refl.Int(gp, "x", 0) + "," + Refl.Int(gp, "y", 0)); }
+                    } }
+                }
+                postPeerDump = null;
+                if (ok || ++postTries >= 6) postStage = 4;
+                postAt = now + 2.5f; return;
             }
             placed = true; postScene = false; postGX = int.MinValue; Log.Write("scene change done");
         }
@@ -1175,6 +1230,7 @@ namespace ShadowrunCoop
                 bool playersPhase = focused != null && (bool)Refl.Call(td, "CanUserAdvanceTeam");
                 if (!playersPhase || Refl.Bool(focused, "isNPC", true) || !Owns(focused)) { combatNext = now + 0.5f; return; }
                 mine = focused;
+                if (RemoteActing()) { combatNext = now + 0.5f; return; }   // the peer's shot is still resolving, a click now would be refused
             }
             if (mine == null || foes.Count == 0) { Log.Write("COMBAT TEST: no attacker/target (mine=" + (mine != null) + " foes=" + foes.Count + ")"); combatShots = 99; return; }
             object foe = foes[0];
